@@ -182,13 +182,17 @@
     musicIsRemote = !!isRemote;
     musicUrl = url;
     if (!isRemote && url && url.startsWith('blob:')) musicObjectUrl = url;
+    bgAudio.loop = true;
+    bgAudio.preload = 'auto';
     bgAudio.src = url;
+    bgAudio.load();
     const vol = typeof volume === 'number' ? volume : 70;
     volumeSlider.value = vol;
     bgAudio.volume = vol / 100;
     musicName.textContent = displayName || (isRemote ? 'playlist 音樂' : '已儲存的音樂');
     musicName.classList.add('has-file');
     musicClearBtn.style.display = isRemote ? 'none' : 'inline-flex';
+    ensureMusicUnlocked();
   }
 
   async function loadMusicFromDb() {
@@ -414,13 +418,47 @@
     if (meta) { meta.volume = +volumeSlider.value; await idbSetMeta('music', meta); }
   });
 
+  let musicUnlockBound = false;
+
+  function ensureMusicUnlocked() {
+    if (musicUnlockBound) return;
+    musicUnlockBound = true;
+    const unlock = () => {
+      if (!musicUrl) return;
+      bgAudio.muted = musicMuted;
+      bgAudio.volume = volumeSlider.value / 100;
+      bgAudio.play().then(() => {
+        musicStatus.textContent = musicMuted ? '· 🔇' : '· 🎵';
+      }).catch(() => {});
+    };
+    ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(ev => {
+      document.addEventListener(ev, unlock, { passive: true });
+    });
+  }
+
   function playMusic() {
     if (!musicUrl) { musicStatus.textContent = ''; return; }
+    ensureMusicUnlocked();
     bgAudio.muted = musicMuted;
     bgAudio.volume = volumeSlider.value / 100;
-    const p = bgAudio.play();
-    if (p) p.catch(() => { musicStatus.textContent = '· 點擊以啟用音樂'; });
-    musicStatus.textContent = musicMuted ? '· 🔇' : '· 🎵';
+    const tryPlay = () => {
+      const p = bgAudio.play();
+      if (p) {
+        p.then(() => {
+          musicStatus.textContent = musicMuted ? '· 🔇' : '· 🎵';
+        }).catch(() => {
+          musicStatus.textContent = '· 點一下螢幕啟用音樂';
+        });
+      }
+    };
+    if (bgAudio.readyState >= 2) {
+      tryPlay();
+    } else {
+      bgAudio.addEventListener('canplay', tryPlay, { once: true });
+      bgAudio.load();
+      setTimeout(tryPlay, 400);
+      setTimeout(tryPlay, 1200);
+    }
   }
   function stopMusic(reset) {
     bgAudio.pause();
@@ -485,6 +523,9 @@
     slideshow.classList.add('active');
     document.body.style.overflow = 'hidden';
     playMusic();
+    setTimeout(playMusic, 500);
+    setTimeout(playMusic, 1500);
+    setTimeout(playMusic, 3000);
     try {
       if (!document.fullscreenElement) {
         slideshow.requestFullscreen?.() || slideshow.webkitRequestFullscreen?.();
