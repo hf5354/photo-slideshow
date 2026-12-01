@@ -1,4 +1,6 @@
 {
+  "music": "media/OpenDayMusic.mp3",
+  "musicVolume": 70,
   "items": [
     { "src": "media/TSACOpenDay.jpg", "type": "image", "duration": 5, "name": "開放日" },
     { "src": "media/TSY-1.jpeg", "type": "image", "duration": 5, "name": "TSY" },
