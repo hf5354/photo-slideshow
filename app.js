@@ -131,10 +131,10 @@
   async function loadPlaylistJson() {
     try {
       const res = await fetch('playlist.json?t=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) return [];
+      if (!res.ok) return { items: [], music: null, musicVolume: 70 };
       const data = await res.json();
-      const items = Array.isArray(data) ? data : (data.items || []);
-      return items.map((it, i) => ({
+      const rawItems = Array.isArray(data) ? data : (data.items || []);
+      const items = rawItems.map((it, i) => ({
         id: 'remote-' + i + '-' + (it.src || it.url || ''),
         name: it.name || (it.src || it.url || '').split('/').pop() || 'media',
         url: it.src || it.url,
@@ -144,8 +144,16 @@
         source: 'remote',
         blob: null
       })).filter(x => x.url);
+      const music = (typeof data.music === 'string' && data.music) ? data.music
+        : (data.music && data.music.src) ? data.music.src
+        : null;
+      let musicVolume = 70;
+      if (typeof data.musicVolume === 'number') musicVolume = data.musicVolume;
+      else if (data.music && typeof data.music.volume === 'number') musicVolume = data.music.volume;
+      musicVolume = Math.max(0, Math.min(100, musicVolume));
+      return { items, music, musicVolume };
     } catch (e) {
-      return [];
+      return { items: [], music: null, musicVolume: 70 };
     }
   }
 
@@ -163,18 +171,38 @@
     }));
   }
 
-  async function loadMusicFromDb() {
-    const meta = await idbGetMeta('music');
-    if (!meta || !meta.blob) return;
-    if (musicUrl) URL.revokeObjectURL(musicUrl);
-    musicUrl = URL.createObjectURL(meta.blob);
-    bgAudio.src = musicUrl;
-    const vol = typeof meta.volume === 'number' ? meta.volume : 70;
+  let musicIsRemote = false;
+  let musicObjectUrl = null;
+
+  function applyMusicSource(url, displayName, volume, isRemote) {
+    if (musicObjectUrl) {
+      URL.revokeObjectURL(musicObjectUrl);
+      musicObjectUrl = null;
+    }
+    musicIsRemote = !!isRemote;
+    musicUrl = url;
+    if (!isRemote && url && url.startsWith('blob:')) musicObjectUrl = url;
+    bgAudio.src = url;
+    const vol = typeof volume === 'number' ? volume : 70;
     volumeSlider.value = vol;
     bgAudio.volume = vol / 100;
-    musicName.textContent = meta.name || '已儲存的音樂';
+    musicName.textContent = displayName || (isRemote ? 'playlist 音樂' : '已儲存的音樂');
     musicName.classList.add('has-file');
-    musicClearBtn.style.display = 'inline-flex';
+    musicClearBtn.style.display = isRemote ? 'none' : 'inline-flex';
+  }
+
+  async function loadMusicFromDb() {
+    const meta = await idbGetMeta('music');
+    if (!meta || !meta.blob) return false;
+    const url = URL.createObjectURL(meta.blob);
+    applyMusicSource(url, meta.name || '已儲存的音樂', typeof meta.volume === 'number' ? meta.volume : 70, false);
+    return true;
+  }
+
+  function loadMusicFromPlaylist(musicPath, musicVolume) {
+    if (!musicPath) return false;
+    applyMusicSource(musicPath, musicPath.split('/').pop() || 'playlist 音樂', musicVolume, true);
+    return true;
   }
 
   function probeVideoDuration(item) {
@@ -189,12 +217,13 @@
   }
 
   async function bootstrap() {
-    const [remote, local] = await Promise.all([loadPlaylistJson(), loadLocalMedia()]);
-    media = [...remote, ...local];
+    const [playlist, local] = await Promise.all([loadPlaylistJson(), loadLocalMedia()]);
+    media = [...playlist.items, ...local];
     for (const m of media) {
       if (m.type === 'video' && m.source === 'remote') probeVideoDuration(m);
     }
-    await loadMusicFromDb();
+    const fromPlaylist = loadMusicFromPlaylist(playlist.music, playlist.musicVolume);
+    if (!fromPlaylist) await loadMusicFromDb();
     renderList();
     loadingScreen.classList.add('hidden');
     if (media.length > 0 && !forceAdmin) {
@@ -363,20 +392,16 @@
   musicInput.addEventListener('change', async () => {
     const file = musicInput.files[0];
     if (!file) return;
-    if (musicUrl) URL.revokeObjectURL(musicUrl);
-    musicUrl = URL.createObjectURL(file);
-    bgAudio.src = musicUrl;
-    bgAudio.volume = volumeSlider.value / 100;
-    musicName.textContent = file.name;
-    musicName.classList.add('has-file');
-    musicClearBtn.style.display = 'inline-flex';
+    const url = URL.createObjectURL(file);
+    applyMusicSource(url, file.name, +volumeSlider.value, false);
     await idbSetMeta('music', { name: file.name, blob: file, volume: +volumeSlider.value });
     musicInput.value = '';
   });
   musicClearBtn.addEventListener('click', async () => {
     bgAudio.pause(); bgAudio.removeAttribute('src'); bgAudio.load();
-    if (musicUrl) URL.revokeObjectURL(musicUrl);
+    if (musicObjectUrl) { URL.revokeObjectURL(musicObjectUrl); musicObjectUrl = null; }
     musicUrl = null;
+    musicIsRemote = false;
     musicName.textContent = '尚未選擇';
     musicName.classList.remove('has-file');
     musicClearBtn.style.display = 'none';
