@@ -2,6 +2,7 @@
   "music": "media/OpenDayMusic.mp3",
   "musicVolume": 70,
   "items": [
+    { "src": "media/XmasShow2026.png", "type": "image", "duration": 5, "name": "IT" },
     { "src": "media/TSY-3.jpeg", "type": "image", "duration": 5, "name": "輔導組活動" },
     { "src": "media/TSY-4.jpg", "type": "image", "duration": 5, "name": "輔導組活動" },
     { "src": "media/TSY-5.jpeg", "type": "image", "duration": 5, "name": "輔導組活動" }
